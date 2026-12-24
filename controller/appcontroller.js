@@ -1,4 +1,6 @@
 const db = require('../config/connection');
+const crypto = require('crypto');
+const sessions = new Map();
 
 // Helper query promise sederhana
 const queryAsync = (sql, params = []) =>
@@ -442,4 +444,48 @@ exports.getDashboard = async (req, res) => {
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
+};
+
+// ================= AUTH =================
+exports.login = async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    if (!email || !password) {
+      return res.status(400).json({ success: false, message: 'Email dan password wajib diisi' });
+    }
+
+    const rows = await queryAsync(
+      'SELECT id, nama, email, password_hash, role FROM users WHERE email = ?',
+      [email]
+    );
+
+    if (!rows.length || rows[0].password_hash !== password) {
+      return res.status(401).json({ success: false, message: 'Email atau password salah' });
+    }
+
+    const user = rows[0];
+    const token = crypto.randomBytes(24).toString('hex');
+    sessions.set(token, { id: user.id, email: user.email, role: user.role });
+
+    res.json({
+      success: true,
+      message: 'Login berhasil',
+      token,
+      user: { id: user.id, nama: user.nama, email: user.email, role: user.role }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+exports.sessions = sessions;
+
+// ================= LOGOUT =================
+exports.logout = async (req, res) => {
+  const token = req.token;
+  if (!token || !sessions.has(token)) {
+    return res.status(400).json({ success: false, message: 'Token tidak ditemukan atau sudah tidak aktif' });
+  }
+  sessions.delete(token);
+  res.json({ success: true, message: 'Logout berhasil' });
 };
